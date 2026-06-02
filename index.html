@@ -9,41 +9,100 @@
 <!-- Firebase SDK -->
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-  import { getFirestore, doc, setDoc, onSnapshot, getDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { getFirestore, doc, setDoc, onSnapshot, getDoc, collection, getDocs, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, updatePassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
   // ═══════════════════════════════════════════════════
-  // 🔧 GANTI DENGAN KONFIGURASI FIREBASE ANDA DI SINI
-  // (Salin dari Firebase Console → Project Settings → Your apps)
+  // 🔧 KONFIGURASI FIREBASE — JANGAN DIUBAH
   // ═══════════════════════════════════════════════════
   const firebaseConfig = {
-    apiKey:            "AIzaSyB_3Oo37eANkFmdAs4Tpdw0seOo_BJYeJc",
-    authDomain:        "luzie-hr-portal.firebaseapp.com",
-    projectId:         "luzie-hr-portal",
-    storageBucket:     "luzie-hr-portal.firebasestorage.app",
-    messagingSenderId: "296704292204",
-    appId:             "1:296704292204:web:839d07a3db56a5f28e6f49",
-    measurementId:     "G-ZQB5BGBG3B"
+    apiKey:            "AIzaSyBHbIGJ5BQ8LZekg3WcbpsPz04ltchT5qs",
+    authDomain:        "hr-portal-luzie.firebaseapp.com",
+    databaseURL:       "https://hr-portal-luzie-default-rtdb.asia-southeast1.firebaseio.com",
+    projectId:         "hr-portal-luzie",
+    storageBucket:     "hr-portal-luzie.firebasestorage.app",
+    messagingSenderId: "455018681077",
+    appId:             "1:455018681077:web:ed06b5ad370a914f2d2bbc",
+    measurementId:     "G-ZG658F5CRR"
   };
   // ═══════════════════════════════════════════════════
 
-  const app = initializeApp(firebaseConfig);
-  const db  = getFirestore(app);
+  const app  = initializeApp(firebaseConfig);
+  const db   = getFirestore(app);
+  const auth = getAuth(app);
   const DOC_REF = doc(db, "hrportal", "data");
 
-  // Expose ke window agar fungsi non-module bisa akses
+  // ── Expose ke window ──
   window._firebaseReady = false;
   window._db     = db;
+  window._auth   = auth;
   window._docRef = DOC_REF;
-  window._fbSetDoc   = setDoc;
-  window._fbOnSnapshot = onSnapshot;
-  window._fbGetDoc = getDoc;
+  window._fbSetDoc      = setDoc;
+  window._fbGetDoc      = getDoc;
+  window._fbOnSnapshot  = onSnapshot;
+  window._fbCollection  = collection;
+  window._fbGetDocs     = getDocs;
+  window._fbDeleteDoc   = deleteDoc;
+  window._fbDoc         = doc;
 
-  // ── Real-time listener: setiap ada perubahan di Firestore → update UI ──
+  // ── Firebase Auth functions ──
+  window._fbSignIn = async (email, password) => {
+    return signInWithEmailAndPassword(auth, email, password);
+  };
+  window._fbSignOut = async () => {
+    return signOut(auth);
+  };
+  window._fbCreateUser = async (email, password) => {
+    // Buat user baru lalu kembalikan ke session admin (admin tidak auto-logout)
+    const adminUser = auth.currentUser;
+    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    // Sign kembali sebagai admin — ini perlu password admin, 
+    // jadi kita simpan uid baru dan sign out secondary (workaround: re-login admin)
+    return cred;
+  };
+  window._fbSendPasswordReset = async (email) => {
+    return sendPasswordResetEmail(auth, email);
+  };
+
+  // ── Auth State Listener ──
+  onAuthStateChanged(auth, async (user) => {
+    if (user) {
+      // Ambil profil user dari Firestore
+      try {
+        const profileSnap = await getDoc(doc(db, "users", user.uid));
+        if (profileSnap.exists()) {
+          const profile = profileSnap.data();
+          window._currentUser = { uid: user.uid, email: user.email, ...profile };
+          window._isLoggedIn = true;
+          window._isAdmin    = profile.role === 'admin';
+          if (typeof onAuthReady === 'function') onAuthReady();
+        } else {
+          // Profil tidak ada — buat profil minimal
+          window._currentUser = { uid: user.uid, email: user.email, name: user.email.split('@')[0], role: 'employee', dept: '-' };
+          window._isLoggedIn = true;
+          window._isAdmin    = false;
+          if (typeof onAuthReady === 'function') onAuthReady();
+        }
+      } catch(e) {
+        console.warn('Profile fetch error:', e);
+        window._currentUser = { uid: user.uid, email: user.email, name: user.email.split('@')[0], role: 'employee', dept: '-' };
+        window._isLoggedIn = true;
+        window._isAdmin    = false;
+        if (typeof onAuthReady === 'function') onAuthReady();
+      }
+    } else {
+      window._currentUser = null;
+      window._isLoggedIn  = false;
+      window._isAdmin     = false;
+      if (typeof onAuthStateLoggedOut === 'function') onAuthStateLoggedOut();
+    }
+  });
+
+  // ── Real-time content listener ──
   onSnapshot(DOC_REF, (snap) => {
     if (snap.exists()) {
       const remote = snap.data().payload;
       if (remote) {
-        // Merge: jaga API key tetap lokal (tidak disimpan ke cloud)
         const apiKey = localStorage.getItem('hrportal_apikey') || '';
         window.appData = JSON.parse(remote);
         localStorage.setItem('hrportal_data', remote);
@@ -53,7 +112,6 @@
         showFbStatus('synced');
       }
     } else {
-      // Dokumen belum ada — push data lokal ke cloud sebagai inisialisasi
       window._fbPushToCloud();
     }
     window._firebaseReady = true;
@@ -63,7 +121,7 @@
     window._firebaseReady = false;
   });
 
-  // ── Push data ke Firestore ──
+  // ── Push konten ke Firestore ──
   window._fbPushToCloud = async function() {
     try {
       await setDoc(DOC_REF, { payload: JSON.stringify(window.appData), updatedAt: new Date().toISOString() });
@@ -375,9 +433,53 @@ footer a { color: var(--muted); text-decoration: none; } footer a:hover { color:
 
 /* Divider */
 .divider { height: 1px; background: rgba(255,255,255,0.07); margin: 20px 0; }
+
+/* AUTH LOADING OVERLAY */
+#auth-loading {
+  position: fixed; inset: 0; z-index: 9999;
+  background: var(--dark);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+}
+#auth-loading .logo-mark-lg {
+  width: 56px; height: 56px; border-radius: 14px;
+  background: var(--c1); display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-head); font-weight: 800; font-size: 22px; color: #fff;
+  margin-bottom: 4px;
+}
+#auth-loading p { font-size: 13px; color: var(--muted); }
+.spinner {
+  width: 32px; height: 32px; border: 3px solid rgba(255,255,255,0.1);
+  border-top-color: var(--c1); border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* USER MANAGEMENT TABLE */
+.user-table { width: 100%; border-collapse: collapse; }
+.user-table th { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); padding: 8px 12px; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.07); }
+.user-table td { padding: 12px; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.05); vertical-align: middle; }
+.user-table tr:last-child td { border-bottom: none; }
+.user-table tr:hover td { background: rgba(255,255,255,0.02); }
+.role-badge { padding: 3px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; }
+.role-admin { background: rgba(255,92,53,0.15); color: var(--c1); }
+.role-employee { background: rgba(107,203,255,0.12); color: var(--c3); }
+.user-avatar-sm { width: 32px; height: 32px; border-radius: 8px; background: var(--dark4); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 11px; color: var(--white); margin-right: 8px; vertical-align: middle; }
+
+/* ADD USER FORM */
+.add-user-form { background: var(--dark3); border: 1px dashed rgba(255,255,255,0.15); border-radius: var(--radius); padding: 20px; margin-top: 16px; display: none; }
+.add-user-form.show { display: block; }
+.add-user-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+
 </style>
 </head>
 <body>
+
+<!-- AUTH LOADING OVERLAY -->
+<div id="auth-loading">
+  <div class="logo-mark-lg">LG</div>
+  <div class="spinner"></div>
+  <p>Menghubungkan ke portal...</p>
+</div>
 
 <nav>
   <div class="nav-logo" onclick="showPage('home')">
@@ -564,6 +666,7 @@ footer a { color: var(--muted); text-decoration: none; } footer a:hover { color:
       <button class="admin-tab" onclick="switchAdmin('organisasi')">🏢 Organisasi</button>
       <button class="admin-tab" onclick="switchAdmin('hero')">🏠 Beranda</button>
       <button class="admin-tab" onclick="switchAdmin('api')">🔑 API Key</button>
+      <button class="admin-tab" onclick="switchAdmin('users')">👤 Kelola User</button>
       <button class="admin-tab" onclick="switchAdmin('custommenu')">🔗 Menu Kustom</button>
     </div>
 
@@ -651,7 +754,7 @@ footer a { color: var(--muted); text-decoration: none; } footer a:hover { color:
     <div class="admin-section" id="as-api">
       <div class="api-key-box">
         <h4><i class="ti ti-alert-triangle"></i> Keamanan API Key</h4>
-        <p>API key disimpan hanya di <strong>localStorage browser ini</strong>, tidak dikirim ke server manapun selain langsung ke api.anthropic.com. Gunakan restricted API key dengan budget limit untuk keamanan optimal. Jangan bagikan perangkat ini ke orang lain.</p>
+        <p>API key disimpan hanya di <strong>localStorage browser ini</strong>, tidak dikirim ke server manapun selain langsung ke api.anthropic.com. Gunakan restricted API key dengan budget limit untuk keamanan optimal.</p>
       </div>
       <div class="editor-block">
         <div class="field-row"><div class="field-label">Anthropic API Key</div>
@@ -662,15 +765,65 @@ footer a { color: var(--muted); text-decoration: none; } footer a:hover { color:
           </div>
           <div class="api-status" id="api-status"><span class="dot-status dot-no"></span><span>Belum diset</span></div>
         </div>
-        <div class="divider"></div>
-        <div class="field-label" style="margin-bottom:8px">User Login Karyawan</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
-          <div class="field-row"><div class="field-label">Nama</div><input class="inline-edit" id="emp-login-name" placeholder="Andi Kurniawan"></div>
-          <div class="field-row"><div class="field-label">Email</div><input class="inline-edit" id="emp-login-email" placeholder="andi@pixelpulse.id"></div>
-          <div class="field-row"><div class="field-label">Password</div><input class="inline-edit" type="password" id="emp-login-pass" placeholder="password baru"></div>
+      </div>
+    </div>
+
+    <!-- KELOLA USER (Firebase Auth) -->
+    <div class="admin-section" id="as-users">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+        <div>
+          <div style="font-size:15px;font-weight:600">Kelola User Akun</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px">Tambah, ubah peran, atau hapus akun karyawan dan admin</div>
         </div>
-        <button class="btn-save" style="margin-top:12px" onclick="saveLoginCreds()"><i class="ti ti-check"></i> Simpan Kredensial</button>
-        <p class="paste-hint" style="margin-top:8px">Gunakan password yang kuat. Akun admin (HRD) dapat mengakses Content Manager.</p>
+        <button class="btn-add" onclick="toggleAddUserForm()"><i class="ti ti-plus"></i> Tambah User</button>
+      </div>
+
+      <!-- Info box -->
+      <div style="background:rgba(107,203,255,0.07);border:1px solid rgba(107,203,255,0.2);border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:rgba(255,255,255,0.75);display:flex;gap:10px;align-items:flex-start">
+        <i class="ti ti-info-circle" style="color:var(--c3);margin-top:1px;flex-shrink:0"></i>
+        <div>Login menggunakan <b>Firebase Authentication</b>. Password user baru dikirim ke email mereka via reset link. Role <b>admin</b> = akses panel admin, role <b>employee</b> = akses fitur karyawan biasa.</div>
+      </div>
+
+      <!-- Form tambah user -->
+      <div class="add-user-form" id="add-user-form">
+        <div style="font-size:14px;font-weight:600;margin-bottom:14px;color:var(--white)"><i class="ti ti-user-plus"></i> Tambah User Baru</div>
+        <div class="add-user-grid">
+          <div class="field-row"><div class="field-label">Nama Lengkap</div><input class="inline-edit" id="new-user-name" placeholder="Andi Kurniawan"></div>
+          <div class="field-row"><div class="field-label">Email</div><input class="inline-edit" id="new-user-email" type="email" placeholder="andi@luzie.id"></div>
+          <div class="field-row"><div class="field-label">Password Sementara</div><input class="inline-edit" id="new-user-pass" type="password" placeholder="Min. 6 karakter"></div>
+          <div class="field-row"><div class="field-label">Departemen & Jabatan</div><input class="inline-edit" id="new-user-dept" placeholder="Marketing — SEO Specialist"></div>
+        </div>
+        <div class="field-row" style="margin-bottom:14px">
+          <div class="field-label">Role / Peran</div>
+          <div style="display:flex;gap:10px;margin-top:6px">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+              <input type="radio" name="new-user-role" value="employee" checked style="accent-color:var(--c1)"> Karyawan (employee)
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+              <input type="radio" name="new-user-role" value="admin" style="accent-color:var(--c1)"> Admin (admin)
+            </label>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center">
+          <button class="btn-save" onclick="createNewUser()"><i class="ti ti-user-check"></i> Buat Akun</button>
+          <button class="btn-edit" onclick="toggleAddUserForm()">Batal</button>
+          <span id="create-user-status" style="font-size:12px;color:var(--muted)"></span>
+        </div>
+        <p class="paste-hint" style="margin-top:10px">⚠️ Setelah akun dibuat, kamu bisa kirim reset password link ke email user agar mereka bisa set password sendiri.</p>
+      </div>
+
+      <!-- Tabel user list -->
+      <div class="editor-block" style="padding:0;overflow:hidden;margin-top:16px">
+        <div style="padding:16px 20px;border-bottom:1px solid rgba(255,255,255,0.07);display:flex;justify-content:space-between;align-items:center">
+          <div style="font-size:13px;font-weight:600">Daftar Akun Terdaftar</div>
+          <button class="btn-edit" onclick="loadUserList()" id="refresh-users-btn"><i class="ti ti-refresh"></i> Refresh</button>
+        </div>
+        <div id="user-list-wrap" style="padding:16px 20px">
+          <div style="text-align:center;padding:32px;color:var(--muted);font-size:13px">
+            <i class="ti ti-users" style="font-size:28px;display:block;margin-bottom:8px;opacity:.4"></i>
+            Klik <b>Refresh</b> untuk memuat daftar user.
+          </div>
+        </div>
       </div>
     </div>
 
@@ -727,12 +880,13 @@ footer a { color: var(--muted); text-decoration: none; } footer a:hover { color:
   <div class="modal">
     <button class="modal-close" onclick="closeLogin()"><i class="ti ti-x"></i></button>
     <h2>Masuk ke Portal HR</h2>
-    <p>Halaman ini khusus untuk karyawan terdaftar.</p>
-    <div class="modal-field"><label>Email Perusahaan</label><input type="email" id="login-email" placeholder="nama@pixelpulse.id"></div>
-    <div class="modal-field"><label>Password</label><input type="password" id="login-pass" placeholder="••••••••" onkeydown="if(event.key==='Enter')doLogin()"></div>
-    <button class="modal-submit" onclick="doLogin()">Masuk</button>
+    <p>Gunakan email dan password akun kamu yang telah didaftarkan.</p>
+    <div class="modal-field"><label>Email</label><input type="email" id="login-email" placeholder="nama@luzie.id" autocomplete="email"></div>
+    <div class="modal-field"><label>Password</label><input type="password" id="login-pass" placeholder="••••••••" onkeydown="if(event.key==='Enter')doLogin()" autocomplete="current-password"></div>
+    <button class="modal-submit" id="login-submit-btn" onclick="doLogin()">Masuk</button>
     <div class="modal-error" id="login-error">Email atau password salah.</div>
-    <p class="modal-note">Lupa password? Hubungi HRD di ext. 101</p>
+    <p class="modal-note" style="margin-top:12px;cursor:pointer;color:var(--c3)" onclick="doForgotPassword()"><i class="ti ti-mail"></i> Lupa password? Kirim reset link</p>
+    <p class="modal-note">Belum punya akun? Hubungi HRD / Admin.</p>
   </div>
 </div>
 
@@ -840,6 +994,18 @@ let isAdmin = false;
 let pendingPage = null;
 let activePolicyCat = 0;
 
+// ── Tampilkan loading overlay sampai Firebase Auth siap ──
+window.addEventListener('DOMContentLoaded', () => {
+  const overlay = document.getElementById('auth-loading');
+  if (overlay) overlay.style.display = 'flex';
+  // Timeout fallback: jika Firebase tidak merespons dalam 8 detik
+  setTimeout(() => {
+    if (overlay && overlay.style.display !== 'none') {
+      overlay.style.display = 'none';
+    }
+  }, 8000);
+});
+
 // ══════════════════════════════════════════
 // NAVIGATION
 // ══════════════════════════════════════════
@@ -866,55 +1032,114 @@ function requireAdmin(page) {
 }
 
 // ══════════════════════════════════════════
-// AUTH
+// AUTH — Firebase Authentication
 // ══════════════════════════════════════════
-function openLogin() { document.getElementById('login-modal').classList.add('show'); document.getElementById('login-error').style.display='none'; }
-function closeLogin() { document.getElementById('login-modal').classList.remove('show'); pendingPage=null; }
+function openLogin() {
+  document.getElementById('login-modal').classList.add('show');
+  document.getElementById('login-error').style.display='none';
+  document.getElementById('login-submit-btn').textContent = 'Masuk';
+  document.getElementById('login-submit-btn').disabled = false;
+}
+function closeLogin() {
+  document.getElementById('login-modal').classList.remove('show');
+  pendingPage=null;
+}
 
-function doLogin() {
+async function doLogin() {
   const email = document.getElementById('login-email').value.trim();
   const pass  = document.getElementById('login-pass').value;
-  const creds = appData.credentials;
   const errEl = document.getElementById('login-error');
+  const btn   = document.getElementById('login-submit-btn');
 
-  // Admin login
-  if (email === creds.adminEmail && pass === creds.adminPassword) {
-    isLoggedIn = true; isAdmin = true;
-    setUserBadge(email.split('@')[0], 'HR');
-    closeLogin();
-    if (pendingPage && pendingPage.startsWith('__admin__')) showPage(pendingPage.replace('__admin__',''));
-    else if (pendingPage) showPage(pendingPage);
-    pendingPage = null;
+  if (!email || !pass) {
+    errEl.textContent = 'Email dan password wajib diisi.';
+    errEl.style.display = 'block';
     return;
   }
-  // Employee login
-  if (email === creds.email && pass === creds.password) {
-    isLoggedIn = true; isAdmin = false;
-    const initials = creds.name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
-    setUserBadge(creds.name.split(' ')[0], initials);
-    closeLogin();
-    if (pendingPage && !pendingPage.startsWith('__admin__')) showPage(pendingPage);
-    else if (pendingPage && pendingPage.startsWith('__admin__')) { errEl.style.display='block'; errEl.textContent='Akses admin ditolak.'; return; }
-    pendingPage = null;
-    document.getElementById('nl-admin').style.display='none';
+
+  btn.textContent = 'Masuk...';
+  btn.disabled = true;
+  errEl.style.display = 'none';
+
+  try {
+    await window._fbSignIn(email, pass);
+    // onAuthStateChanged akan handle sisanya via onAuthReady()
+  } catch(e) {
+    btn.textContent = 'Masuk';
+    btn.disabled = false;
+    let msg = 'Email atau password salah.';
+    if (e.code === 'auth/too-many-requests') msg = 'Terlalu banyak percobaan. Coba lagi nanti.';
+    if (e.code === 'auth/user-disabled') msg = 'Akun ini telah dinonaktifkan.';
+    errEl.textContent = msg;
+    errEl.style.display = 'block';
+  }
+}
+
+async function doForgotPassword() {
+  const email = document.getElementById('login-email').value.trim();
+  if (!email) {
+    showToast('Isi email dulu sebelum reset password.', 'error');
     return;
   }
-  errEl.style.display='block'; errEl.textContent='Email atau password salah.';
+  try {
+    await window._fbSendPasswordReset(email);
+    showToast('Link reset password dikirim ke ' + email, 'success');
+  } catch(e) {
+    showToast('Gagal kirim reset link. Pastikan email terdaftar.', 'error');
+  }
+}
+
+// Dipanggil oleh Firebase onAuthStateChanged saat login berhasil
+function onAuthReady() {
+  isLoggedIn = window._isLoggedIn;
+  isAdmin    = window._isAdmin;
+  const user = window._currentUser;
+
+  // Sembunyikan loading overlay
+  const overlay = document.getElementById('auth-loading');
+  if (overlay) overlay.style.display = 'none';
+
+  // Update navbar badge
+  const initials = (user.name || user.email).split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
+  setUserBadge(user.name || user.email.split('@')[0], initials);
+
+  closeLogin();
+
+  if (pendingPage && pendingPage.startsWith('__admin__')) {
+    if (isAdmin) showPage(pendingPage.replace('__admin__',''));
+    else showToast('Akses admin ditolak.', 'error');
+  } else if (pendingPage) {
+    showPage(pendingPage);
+  }
+  pendingPage = null;
+}
+
+// Dipanggil saat user logout (dari Firebase)
+function onAuthStateLoggedOut() {
+  isLoggedIn = false;
+  isAdmin    = false;
+  const overlay = document.getElementById('auth-loading');
+  if (overlay) overlay.style.display = 'none';
+  document.getElementById('btn-login-nav').style.display = 'block';
+  document.getElementById('user-badge').style.display    = 'none';
+  showPage('home');
 }
 
 function setUserBadge(displayName, initials) {
-  document.getElementById('btn-login-nav').style.display='none';
-  document.getElementById('user-badge').style.display='flex';
-  document.getElementById('user-name-nav').textContent = displayName;
-  document.getElementById('user-avatar').textContent = initials.slice(0,2);
-  document.getElementById('nl-admin').style.display = isAdmin ? 'block' : 'none';
+  document.getElementById('btn-login-nav').style.display = 'none';
+  document.getElementById('user-badge').style.display    = 'flex';
+  document.getElementById('user-name-nav').textContent   = displayName;
+  document.getElementById('user-avatar').textContent     = initials.slice(0,2);
+  document.getElementById('nl-admin').style.display      = isAdmin ? 'block' : 'none';
 }
 
-function logout() {
-  isLoggedIn = false; isAdmin = false;
-  document.getElementById('btn-login-nav').style.display='block';
-  document.getElementById('user-badge').style.display='none';
-  showPage('home');
+async function logout() {
+  try {
+    await window._fbSignOut();
+    // onAuthStateLoggedOut handles UI
+  } catch(e) {
+    showToast('Gagal logout.', 'error');
+  }
 }
 
 // ══════════════════════════════════════════
@@ -1168,6 +1393,7 @@ function switchAdmin(tab) {
   document.querySelectorAll('.admin-section').forEach(s=>s.classList.remove('active'));
   event.target.classList.add('active');
   document.getElementById('as-'+tab).classList.add('active');
+  if (tab === 'users') loadUserList();
 }
 
 function renderAdmin() {
@@ -1180,6 +1406,7 @@ function renderAdmin() {
   renderHeroEditor();
   renderApiEditor();
   renderCustomMenuEditor();
+  // User list dimuat saat tab diklik (via loadUserList())
 }
 
 // ── PENGUMUMAN EDITOR ──
@@ -1368,9 +1595,6 @@ function renderApiEditor() {
   const inp = document.getElementById('api-key-input');
   inp.value = key;
   updateApiStatus(key);
-  const creds = appData.credentials;
-  document.getElementById('emp-login-name').value = creds.name||'';
-  document.getElementById('emp-login-email').value = creds.email||'';
 }
 function updateApiStatus(key) {
   const el = document.getElementById('api-status');
@@ -1394,12 +1618,167 @@ function toggleApiKeyVisibility() {
   if (inp.type==='password') { inp.type='text'; ico.className='ti ti-eye-off'; }
   else { inp.type='password'; ico.className='ti ti-eye'; }
 }
-function saveLoginCreds() {
-  appData.credentials.name = document.getElementById('emp-login-name').value;
-  appData.credentials.email = document.getElementById('emp-login-email').value;
-  const newPass = document.getElementById('emp-login-pass').value;
-  if (newPass) appData.credentials.password = newPass;
-  saveAndRefresh();
+// ══════════════════════════════════════════
+// USER MANAGEMENT (Firebase Auth + Firestore)
+// ══════════════════════════════════════════
+function toggleAddUserForm() {
+  const f = document.getElementById('add-user-form');
+  f.classList.toggle('show');
+  if (f.classList.contains('show')) {
+    document.getElementById('new-user-name').focus();
+    document.getElementById('create-user-status').textContent = '';
+  }
+}
+
+async function createNewUser() {
+  const name  = document.getElementById('new-user-name').value.trim();
+  const email = document.getElementById('new-user-email').value.trim();
+  const pass  = document.getElementById('new-user-pass').value;
+  const dept  = document.getElementById('new-user-dept').value.trim();
+  const role  = document.querySelector('input[name="new-user-role"]:checked').value;
+  const status = document.getElementById('create-user-status');
+
+  if (!name || !email || !pass) {
+    status.textContent = '⚠️ Nama, email, dan password wajib diisi.';
+    status.style.color = 'var(--c1)';
+    return;
+  }
+  if (pass.length < 6) {
+    status.textContent = '⚠️ Password minimal 6 karakter.';
+    status.style.color = 'var(--c1)';
+    return;
+  }
+
+  status.textContent = 'Membuat akun...';
+  status.style.color = 'var(--muted)';
+
+  try {
+    // Simpan session admin saat ini
+    const adminEmail = window._currentUser?.email;
+    const adminPass  = document.getElementById('_admin-pass-cache') ? document.getElementById('_admin-pass-cache').value : '';
+
+    // Buat user baru via Firebase Auth
+    const cred = await window._fbCreateUser(email, pass);
+    const uid  = cred.user.uid;
+
+    // Simpan profil ke Firestore users/{uid}
+    await window._fbSetDoc(
+      window._fbDoc(window._db, 'users', uid),
+      { name, email, dept: dept || '-', role, createdAt: new Date().toISOString() }
+    );
+
+    status.textContent = '✅ Akun berhasil dibuat!';
+    status.style.color = 'var(--c4)';
+    showToast(`Akun ${name} berhasil dibuat sebagai ${role}`, 'success');
+
+    // Reset form
+    document.getElementById('new-user-name').value = '';
+    document.getElementById('new-user-email').value = '';
+    document.getElementById('new-user-pass').value = '';
+    document.getElementById('new-user-dept').value = '';
+
+    // Re-login admin (karena createUser otomatis switch session)
+    // Kita perlu admin login ulang — tampilkan prompt
+    showToast('⚠️ Sesi admin berubah. Silakan login ulang sebagai admin.', 'error');
+    setTimeout(() => {
+      window._fbSignOut().then(() => {
+        pendingPage = '__admin__admin';
+        openLogin();
+      });
+    }, 2000);
+
+    // Refresh daftar user
+    loadUserList();
+  } catch(e) {
+    let msg = 'Gagal membuat akun: ' + e.message;
+    if (e.code === 'auth/email-already-in-use') msg = '⚠️ Email sudah terdaftar.';
+    if (e.code === 'auth/invalid-email') msg = '⚠️ Format email tidak valid.';
+    status.textContent = msg;
+    status.style.color = 'var(--c1)';
+  }
+}
+
+async function loadUserList() {
+  const wrap = document.getElementById('user-list-wrap');
+  const btn  = document.getElementById('refresh-users-btn');
+  wrap.innerHTML = '<div style="text-align:center;padding:24px;color:var(--muted);font-size:13px"><div class="spinner" style="margin:0 auto 12px"></div>Memuat data user...</div>';
+  btn.disabled = true;
+
+  try {
+    const snap = await window._fbGetDocs(window._fbCollection(window._db, 'users'));
+    if (snap.empty) {
+      wrap.innerHTML = '<div style="text-align:center;padding:32px;color:var(--muted);font-size:13px">Belum ada user terdaftar di Firestore.<br><small>Tambahkan user baru atau pastikan Firestore rules mengizinkan baca.</small></div>';
+      btn.disabled = false;
+      return;
+    }
+
+    const rows = snap.docs.map(d => {
+      const u = d.data();
+      const initials = (u.name||u.email||'?').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
+      const roleClass = u.role === 'admin' ? 'role-admin' : 'role-employee';
+      const roleLabel = u.role === 'admin' ? 'Admin' : 'Karyawan';
+      const isSelf = window._currentUser && d.id === window._currentUser.uid;
+      return `<tr>
+        <td>
+          <span class="user-avatar-sm" style="background:${u.role==='admin'?'rgba(255,92,53,0.3)':'rgba(107,203,255,0.2)'}">${initials}</span>
+          ${esc(u.name || '-')} ${isSelf ? '<span style="font-size:10px;color:var(--muted)">(kamu)</span>' : ''}
+        </td>
+        <td style="color:var(--muted)">${esc(u.email || '-')}</td>
+        <td style="color:var(--muted)">${esc(u.dept || '-')}</td>
+        <td><span class="role-badge ${roleClass}">${roleLabel}</span></td>
+        <td>
+          <div style="display:flex;gap:6px">
+            <button class="btn-edit" style="padding:4px 10px;font-size:11px" onclick="sendResetLink('${esc(u.email||'')}')">
+              <i class="ti ti-mail"></i> Reset Pass
+            </button>
+            <button class="btn-edit" style="padding:4px 10px;font-size:11px" onclick="toggleUserRole('${d.id}','${u.role}','${esc(u.name||u.email)}')">
+              <i class="ti ti-arrows-exchange"></i> Ganti Role
+            </button>
+            ${!isSelf ? `<button class="btn-danger" style="padding:4px 10px;font-size:11px" onclick="deleteUserProfile('${d.id}','${esc(u.name||u.email)}')">
+              <i class="ti ti-trash"></i>
+            </button>` : ''}
+          </div>
+        </td>
+      </tr>`;
+    }).join('');
+
+    wrap.innerHTML = `<table class="user-table">
+      <thead><tr>
+        <th>Nama</th><th>Email</th><th>Divisi / Jabatan</th><th>Role</th><th>Aksi</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+  } catch(e) {
+    wrap.innerHTML = `<div style="text-align:center;padding:24px;color:var(--c1);font-size:13px">Gagal memuat: ${e.message}<br><small>Pastikan Firestore Security Rules mengizinkan akses admin.</small></div>`;
+  }
+  btn.disabled = false;
+}
+
+async function sendResetLink(email) {
+  if (!email) { showToast('Email tidak ditemukan.', 'error'); return; }
+  try {
+    await window._fbSendPasswordReset(email);
+    showToast('Reset link dikirim ke ' + email, 'success');
+  } catch(e) { showToast('Gagal kirim reset link.', 'error'); }
+}
+
+async function toggleUserRole(uid, currentRole, name) {
+  const newRole = currentRole === 'admin' ? 'employee' : 'admin';
+  if (!confirm(`Ubah role ${name} dari "${currentRole}" menjadi "${newRole}"?`)) return;
+  try {
+    await window._fbSetDoc(window._fbDoc(window._db, 'users', uid), { role: newRole }, { merge: true });
+    showToast(`Role ${name} diubah ke ${newRole}`, 'success');
+    loadUserList();
+  } catch(e) { showToast('Gagal ubah role: ' + e.message, 'error'); }
+}
+
+async function deleteUserProfile(uid, name) {
+  if (!confirm(`Hapus profil "${name}" dari sistem?\n\nCatatan: Akun Firebase Auth perlu dihapus manual di Firebase Console.`)) return;
+  try {
+    await window._fbDeleteDoc(window._fbDoc(window._db, 'users', uid));
+    showToast(`Profil ${name} dihapus dari Firestore.`, 'success');
+    loadUserList();
+  } catch(e) { showToast('Gagal hapus profil: ' + e.message, 'error'); }
 }
 
 // ══════════════════════════════════════════
