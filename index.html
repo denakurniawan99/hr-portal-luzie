@@ -16,14 +16,14 @@
   // 🔧 KONFIGURASI FIREBASE — JANGAN DIUBAH
   // ═══════════════════════════════════════════════════
   const firebaseConfig = {
-    apiKey:            "AIzaSyBHbIGJ5BQ8LZekg3WcbpsPz04ltchT5qs",
-    authDomain:        "hr-portal-luzie.firebaseapp.com",
-    databaseURL:       "https://hr-portal-luzie-default-rtdb.asia-southeast1.firebaseio.com",
-    projectId:         "hr-portal-luzie",
-    storageBucket:     "hr-portal-luzie.firebasestorage.app",
-    messagingSenderId: "455018681077",
-    appId:             "1:455018681077:web:ed06b5ad370a914f2d2bbc",
-    measurementId:     "G-ZG658F5CRR"
+    apiKey:            "AIzaSyA5oY4OErDnU-AowwhwC3iwqNTliycuSW0",
+    authDomain:        "hr-portal-luzie-group.firebaseapp.com",
+    databaseURL:       "https://hr-portal-luzie-group-default-rtdb.asia-southeast1.firebaseio.com",
+    projectId:         "hr-portal-luzie-group",
+    storageBucket:     "hr-portal-luzie-group.firebasestorage.app",
+    messagingSenderId: "242303870197",
+    appId:             "1:242303870197:web:ad6c39cd671756471191bc",
+    measurementId:     "G-RSSPKTYKC1"
   };
   // ═══════════════════════════════════════════════════
 
@@ -668,6 +668,7 @@ footer a { color: var(--muted); text-decoration: none; } footer a:hover { color:
       <button class="admin-tab" onclick="switchAdmin('api')">🔑 API Key</button>
       <button class="admin-tab" onclick="switchAdmin('users')">👤 Kelola User</button>
       <button class="admin-tab" onclick="switchAdmin('custommenu')">🔗 Menu Kustom</button>
+      <button class="admin-tab" onclick="switchAdmin('sharelink')">📎 Copy Link</button>
     </div>
 
     <!-- PENGUMUMAN -->
@@ -860,6 +861,56 @@ footer a { color: var(--muted); text-decoration: none; } footer a:hover { color:
 
       <div style="display:flex;gap:10px;margin-top:16px">
         <button class="btn-save" onclick="saveCustomMenu()"><i class="ti ti-check"></i> Simpan & Terapkan ke Navbar</button>
+      </div>
+    </div>
+
+
+    <!-- COPY LINK / SHARE MENU -->
+    <div class="admin-section" id="as-sharelink">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <div>
+          <div style="font-size:15px;font-weight:600">Copy Link Halaman</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px">Salin link langsung ke halaman-halaman utama portal untuk dibagikan atau dijadikan menu.</div>
+        </div>
+      </div>
+
+      <!-- Info box -->
+      <div style="background:rgba(168,240,160,0.07);border:1px solid rgba(168,240,160,0.2);border-radius:10px;padding:12px 16px;margin-bottom:20px;font-size:13px;color:rgba(255,255,255,0.75);display:flex;gap:10px;align-items:flex-start">
+        <i class="ti ti-info-circle" style="color:#A8F0A0;margin-top:1px;flex-shrink:0"></i>
+        <div>Klik tombol <b>Salin</b> pada setiap halaman untuk menyalin link langsung. Link bisa langsung ditempel ke <b>Menu Kustom</b> agar tampil di navbar, atau dibagikan ke karyawan via WhatsApp / email.</div>
+      </div>
+
+      <!-- Link cards -->
+      <div id="sharelink-list" style="display:flex;flex-direction:column;gap:10px"></div>
+
+      <!-- Divider -->
+      <div class="divider" style="margin:24px 0"></div>
+
+      <!-- Custom URL box -->
+      <div class="editor-block" style="padding:18px 20px">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--white)"><i class="ti ti-link-plus"></i> Buat Link Kustom</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:14px">Tambahkan parameter halaman secara manual, lalu salin hasilnya.</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <select id="custom-link-page" style="flex:0 0 180px;background:var(--dark3);border:1px solid rgba(255,255,255,0.12);border-radius:8px;color:var(--white);padding:8px 10px;font-size:13px;font-family:var(--font-body)">
+            <option value="home">🏠 Beranda</option>
+            <option value="policy">📋 Kebijakan</option>
+            <option value="pkwt">📄 PKWT/PKWTT</option>
+            <option value="org">🏢 Organisasi</option>
+            <option value="form">📝 Form Pengajuan</option>
+            <option value="chat">🤖 HR Assistant</option>
+            <option value="faq">❓ FAQ</option>
+          </select>
+          <input id="custom-link-output" class="inline-edit" style="flex:1" readonly placeholder="Pilih halaman di kiri, lalu klik Generate ▶">
+          <button class="btn-edit" onclick="generateCustomLink()" style="white-space:nowrap"><i class="ti ti-refresh"></i> Generate</button>
+          <button class="btn-save" onclick="copyCustomLink()" style="white-space:nowrap"><i class="ti ti-copy"></i> Salin</button>
+        </div>
+      </div>
+
+      <!-- Quick add to custom menu -->
+      <div style="margin-top:16px;padding:14px 16px;background:rgba(255,92,53,0.06);border:1px solid rgba(255,92,53,0.18);border-radius:10px;font-size:13px;color:rgba(255,255,255,0.7);display:flex;align-items:center;gap:10px">
+        <i class="ti ti-bulb" style="color:var(--c1);font-size:18px;flex-shrink:0"></i>
+        <span>Tip: Setelah menyalin link, buka tab <b>🔗 Menu Kustom</b> → klik <b>Tambah Menu</b> → paste link tersebut agar muncul langsung di navbar portal.</span>
+        <button class="btn-edit" style="margin-left:auto;white-space:nowrap;flex-shrink:0" onclick="switchAdmin('custommenu')"><i class="ti ti-arrow-right"></i> Ke Menu Kustom</button>
       </div>
     </div>
 
@@ -1394,6 +1445,7 @@ function switchAdmin(tab) {
   event.target.classList.add('active');
   document.getElementById('as-'+tab).classList.add('active');
   if (tab === 'users') loadUserList();
+  if (tab === 'sharelink') renderShareLinks();
 }
 
 function renderAdmin() {
@@ -1902,8 +1954,114 @@ function renderCustomNavMenus() {
 }
 
 // ══════════════════════════════════════════
-// INIT
+// COPY LINK / SHARE MENU
 // ══════════════════════════════════════════
+const SHARE_PAGES = [
+  { page: 'home',   label: 'Beranda',          icon: 'ti-home',          color: 'var(--c1)',   desc: 'Halaman utama portal HR' },
+  { page: 'policy', label: 'Kebijakan',         icon: 'ti-file-text',     color: 'var(--c3)',   desc: 'Peraturan & kebijakan perusahaan' },
+  { page: 'pkwt',   label: 'PKWT / PKWTT',     icon: 'ti-license',       color: '#A8F0A0',     desc: 'Status kontrak kerja karyawan' },
+  { page: 'org',    label: 'Organisasi',        icon: 'ti-sitemap',       color: 'var(--c2)',   desc: 'Struktur organisasi perusahaan' },
+  { page: 'form',   label: 'Form Pengajuan',    icon: 'ti-send',          color: 'var(--c3)',   desc: 'Cuti, lembur, reimbursement' },
+  { page: 'chat',   label: 'HR Assistant',      icon: 'ti-robot',         color: 'var(--c1)',   desc: 'Tanya AI HR 24/7' },
+  { page: 'faq',    label: 'FAQ',               icon: 'ti-help-circle',   color: 'var(--c2)',   desc: 'Pertanyaan yang sering ditanyakan' },
+];
+
+function buildShareLink(page) {
+  const base = window.location.href.split('?')[0].split('#')[0];
+  return base + '?page=' + page;
+}
+
+function renderShareLinks() {
+  const container = document.getElementById('sharelink-list');
+  if (!container) return;
+  container.innerHTML = SHARE_PAGES.map(p => `
+    <div style="display:flex;align-items:center;gap:14px;padding:14px 16px;background:var(--dark2);border:1px solid rgba(255,255,255,0.07);border-radius:12px;transition:border-color .2s" onmouseover="this.style.borderColor='rgba(255,255,255,0.15)'" onmouseout="this.style.borderColor='rgba(255,255,255,0.07)'">
+      <div style="width:40px;height:40px;border-radius:10px;background:rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;font-size:18px;color:${p.color};flex-shrink:0">
+        <i class="ti ${p.icon}"></i>
+      </div>
+      <div style="flex:0 0 160px">
+        <div style="font-size:13px;font-weight:600;color:var(--white)">${p.label}</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:2px">${p.desc}</div>
+      </div>
+      <input class="inline-edit" style="flex:1;font-size:12px;color:var(--muted)" readonly value="${buildShareLink(p.page)}" id="sl-input-${p.page}">
+      <button onclick="copyShareLink('${p.page}')" id="sl-btn-${p.page}" style="background:var(--dark3);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:var(--white);cursor:pointer;padding:7px 14px;font-size:12px;font-weight:600;font-family:var(--font-body);transition:all .15s;white-space:nowrap;display:flex;align-items:center;gap:6px" onmouseover="this.style.background='rgba(255,255,255,0.1)'" onmouseout="this.style.background='var(--dark3)'">
+        <i class="ti ti-copy"></i> Salin
+      </button>
+      <button onclick="quickAddToMenu('${p.page}','${p.label}')" style="background:rgba(255,92,53,0.1);border:1px solid rgba(255,92,53,0.25);border-radius:8px;color:var(--c1);cursor:pointer;padding:7px 14px;font-size:12px;font-weight:600;font-family:var(--font-body);transition:all .15s;white-space:nowrap;display:flex;align-items:center;gap:6px" onmouseover="this.style.background='rgba(255,92,53,0.2)'" onmouseout="this.style.background='rgba(255,92,53,0.1)'">
+        <i class="ti ti-plus"></i> + Menu
+      </button>
+    </div>
+  `).join('');
+}
+
+function copyShareLink(page) {
+  const input = document.getElementById('sl-input-' + page);
+  const btn   = document.getElementById('sl-btn-' + page);
+  if (!input) return;
+  navigator.clipboard.writeText(input.value).then(() => {
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<i class="ti ti-check"></i> Tersalin!';
+    btn.style.background = 'rgba(168,240,160,0.15)';
+    btn.style.borderColor = 'rgba(168,240,160,0.35)';
+    btn.style.color = '#A8F0A0';
+    setTimeout(() => {
+      btn.innerHTML = orig;
+      btn.style.background = 'var(--dark3)';
+      btn.style.borderColor = 'rgba(255,255,255,0.1)';
+      btn.style.color = 'var(--white)';
+    }, 2000);
+    showToast('Link "' + (SHARE_PAGES.find(p=>p.page===page)||{label:page}).label + '" berhasil disalin! 📋', 'success');
+  }).catch(() => {
+    input.select();
+    document.execCommand('copy');
+    showToast('Link disalin!', 'success');
+  });
+}
+
+function quickAddToMenu(page, label) {
+  if (!appData.customMenus) appData.customMenus = [];
+  const url = buildShareLink(page);
+  const exists = appData.customMenus.find(m => m.url === url);
+  if (exists) { showToast('Menu "' + label + '" sudah ada di Menu Kustom.', 'error'); return; }
+  appData.customMenus.push({ label: label, url: url, active: true });
+  saveAndRefresh();
+  showToast('✅ Menu "' + label + '" ditambahkan ke navbar!', 'success');
+}
+
+function generateCustomLink() {
+  const page = document.getElementById('custom-link-page').value;
+  document.getElementById('custom-link-output').value = buildShareLink(page);
+}
+
+function copyCustomLink() {
+  const val = document.getElementById('custom-link-output').value;
+  if (!val || val === '') { showToast('Klik Generate dulu.', 'error'); return; }
+  navigator.clipboard.writeText(val).then(() => {
+    showToast('Link kustom berhasil disalin! 📋', 'success');
+  }).catch(() => {
+    document.getElementById('custom-link-output').select();
+    document.execCommand('copy');
+    showToast('Link disalin!', 'success');
+  });
+}
+
+// ══════════════════════════════════════════
+// INIT + URL PARAM HANDLER
+// ══════════════════════════════════════════
+(function handleUrlParam() {
+  const params = new URLSearchParams(window.location.search);
+  const page = params.get('page');
+  if (page) {
+    const publicPages = ['home','policy','pkwt','org','chat','faq'];
+    const loginPages  = ['form'];
+    if (publicPages.includes(page)) {
+      setTimeout(() => { if(typeof showPage==='function') showPage(page); }, 400);
+    } else if (loginPages.includes(page)) {
+      setTimeout(() => { if(typeof requireLogin==='function') requireLogin(page); }, 400);
+    }
+  }
+})();
+
 renderAll();
 </script>
 </body>
